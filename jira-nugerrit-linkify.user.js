@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Jira ticket linkifier for NuGerrit
 // @namespace    https://github.com/script-click-jira
-// @version      1.2.1
+// @version      1.3.0
 // @description  Linkify Jira keys in the change commit message / description only (NuGerrit PolyGerrit). Uses @include regex so deep paths like /c/.../+/... match (plain @match path * does not).
 // @include      /^https:\/\/nugerrit\.ntnxdpro\.com(?:\/.*)?$/
 // @run-at       document-idle
@@ -12,7 +12,9 @@
   'use strict';
 
   const JIRA_BASE = 'https://jira.nutanix.com/browse/';
+  const JIRA_SEARCH_BASE = 'https://jira.nutanix.com/issues/?jql=';
   const TICKET_RE = /\b[A-Z]{2,}-\d+\b/g;
+  const TICKET_LIST_RE = /\b(?:[A-Z]{2,}-\d+\s*,\s*)+[A-Z]{2,}-\d+\b/g;
 
   /**
    * PolyGerrit puts the commit message in gr-formatted-text as <pre class="plaintext">…</pre>.
@@ -51,24 +53,66 @@
 
     const frag = document.createDocumentFragment();
     let lastIndex = 0;
-    TICKET_RE.lastIndex = 0;
-    let m;
-    while ((m = TICKET_RE.exec(text)) !== null) {
-      if (m.index > lastIndex) {
-        frag.appendChild(document.createTextNode(text.slice(lastIndex, m.index)));
-      }
-      const key = m[0];
+
+    function createTicketLink(key) {
       const a = document.createElement('a');
       a.href = JIRA_BASE + key;
       a.textContent = key;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.setAttribute('data-jira-linkified', '1');
-      frag.appendChild(a);
-      lastIndex = m.index + key.length;
+      return a;
     }
+
+    function createListLink(keys) {
+      const jql = 'key in (' + keys.join(',') + ')';
+      const a = document.createElement('a');
+      a.href = JIRA_SEARCH_BASE + encodeURIComponent(jql);
+      a.textContent = '[Open all]';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.setAttribute('data-jira-linkified', '1');
+      a.setAttribute('data-jira-list-linkified', '1');
+      return a;
+    }
+
+    function renderTicketLinksOnly(segmentText) {
+      let segmentLastIndex = 0;
+      TICKET_RE.lastIndex = 0;
+      let match;
+      while ((match = TICKET_RE.exec(segmentText)) !== null) {
+        if (match.index > segmentLastIndex) {
+          frag.appendChild(document.createTextNode(segmentText.slice(segmentLastIndex, match.index)));
+        }
+        frag.appendChild(createTicketLink(match[0]));
+        segmentLastIndex = match.index + match[0].length;
+      }
+      if (segmentLastIndex < segmentText.length) {
+        frag.appendChild(document.createTextNode(segmentText.slice(segmentLastIndex)));
+      }
+    }
+
+    TICKET_LIST_RE.lastIndex = 0;
+    let listMatch;
+    while ((listMatch = TICKET_LIST_RE.exec(text)) !== null) {
+      if (listMatch.index > lastIndex) {
+        renderTicketLinksOnly(text.slice(lastIndex, listMatch.index));
+      }
+
+      const listText = listMatch[0];
+      renderTicketLinksOnly(listText);
+
+      const keys = listText.match(/\b[A-Z]{2,}-\d+\b/g);
+      if (keys && keys.length >= 2) {
+        frag.appendChild(document.createTextNode(' '));
+        frag.appendChild(createListLink(keys));
+      }
+
+      lastIndex = listMatch.index + listText.length;
+    }
+
     if (lastIndex < text.length) {
-      frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+      renderTicketLinksOnly(text.slice(lastIndex));
     }
     parent.replaceChild(frag, textNode);
   }
