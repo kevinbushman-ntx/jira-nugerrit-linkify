@@ -13,6 +13,20 @@ Userscript that turns Jira issue keys in **NuGerrit** change commit messages int
 
 The script walks the DOM including **open shadow roots** (PolyGerrit uses them heavily) and skips text inside existing links, scripts, styles, inputs, and `<code>` so inline or fenced code is not altered.
 
+## LKG badges on search
+
+On NuGerrit **search** pages (`/q/…`), each visible row gets a badge:
+
+- **LKG** — the changelog contains `Marked as LKG by <jenkins url>` from the `svc.eng.jenkins svc_account` account. The badge opens that Jenkins URL.
+- **No LKG** — the changelog was loaded and that message is not there.
+- **LKG ?** — the changelog request failed (hover for the reason). Refresh the page to try again.
+
+The search page does not include changelogs. The script asks Gerrit once per batch of visible change numbers:
+
+`GET /changes/?o=MESSAGES&o=DETAILED_ACCOUNTS&q=change:<n> OR change:<n> …`
+
+Batches are 20 changes. Results are cached for the browser session, including when you load more rows or run another query. It does not open each change page.
+
 ## Prerequisites
 
 - **Microsoft Edge** (or another Chromium browser) with a userscript manager:
@@ -46,6 +60,7 @@ If you serve or open the raw `.user.js` file, some managers offer a one-click in
    - the comma-separated list gets one extra `[Open all]` link after the list
    - `[Open all]` opens Jira issue search for `key in (ABC-1234,XYZ-9)`
 3. Keys already inside a normal hyperlink, or inside `<code>`, should stay unchanged.
+4. Open a `/q/…` search that lists changes. After a moment each row shows **LKG** or **No LKG**. **LKG** opens the Jenkins URL from that changelog message.
 
 ## Updating
 
@@ -57,6 +72,7 @@ When this repo changes, open the script in Tampermonkey, replace the file body f
 |--------|----------------|
 | Tampermonkey says the script **did not run** on the tab | URL must be `https://nugerrit.ntnxdpro.com…`. The script uses a regex `@include` so **deep paths** (e.g. `/c/.../+/...`) match. If your host differs (typo, `www`, `http`), edit the `@include` line in the script header to match your real origin. |
 | Script runs but **no links** in the message | The message must appear in PolyGerrit’s `#commitMessage` area. Very old or customized Gerrit UIs might use different markup; you would need to adjust the script’s `findCommitMessageRoots()` logic. |
+| Search rows have **no LKG badge** | The page path must start with `/q/`. Open the Tampermonkey console for `[nugerrit-lkg]` warnings. A badge is only added after the changelog request returns. |
 | Ticket links appear, but no `[Open all]` link | `[Open all]` is only added for comma-separated groups with **2+** keys (e.g. `ABC-1, DEF-2`). A single key intentionally does not get an aggregate link. |
 | **Closed** shadow DOM | Scripts cannot read or modify closed shadow trees; stock PolyGerrit uses open shadows. |
 
@@ -68,4 +84,4 @@ When this repo changes, open the script in Tampermonkey, replace the file body f
 
 ## Disclaimer
 
-This is an unofficial helper for your browser only. It does not call Jira or Gerrit APIs; it only changes how text is rendered locally. Use it in line with your organization’s policies for browser extensions and NuGerrit access.
+This is an unofficial helper for your browser only. Jira linkifying only changes how commit-message text is rendered. LKG badges call NuGerrit’s `/changes/` API with your existing login. Use it in line with your organization’s policies for browser extensions and NuGerrit access.
